@@ -1,0 +1,99 @@
+// 1. 모델 URL (사용자가 제공한 URL)
+const URL = "https://teachablemachine.withgoogle.com/models/a7YwppJ6t/";
+const metadataURL = URL + "metadata.json";
+const modelURL = URL + "model.json";
+
+let recognizer;
+const startButton = document.getElementById("startButton");
+const labelContainer = document.getElementById("label-container");
+let classLabels; // ["Korean-samples", "English-samples", "background noise-samples"]
+
+// 시작 버튼 클릭 시 실행
+startButton.onclick = async () => {
+    // 2. 모델 로드 및 인식기 생성
+    recognizer = tmSpeech.createRecognizer(
+        metadataURL,
+        // Error Board v1 [cite: 483-484]에서 발견된 배경 소음 민감도를 낮추기 위해
+        // probabilityThreshold(인식 임계값)를 0.90 (90%)으로 설정
+        { probabilityThreshold: 0.90 } 
+    );
+
+    // 3. 모델이 로드되었는지 확인
+    await recognizer.ensureModelLoaded();
+    classLabels = recognizer.wordLabels(); // 클래스 이름들 가져오기
+
+    // 결과 표시 영역 초기화 (각 클래스별로 div 생성)
+    classLabels.forEach(label => {
+        let div = document.createElement("div");
+        div.setAttribute("id", "label-" + label);
+        div.innerHTML = `<strong>${label}:</strong> 0%`;
+        
+        let bar = document.createElement("div");
+        bar.classList.add("prediction-bar");
+        let fill = document.createElement("div");
+        fill.classList.add("prediction-fill");
+        
+        // 11주차 Error Board 기반 UX: 한국어는 빨간색, 배경소음은 회색으로 구분
+        if (label === "Korean-samples") fill.classList.add("prediction-fill-korean");
+        if (label === "background noise-samples") fill.classList.add("prediction-fill-noise");
+        
+        bar.appendChild(fill);
+        div.appendChild(bar);
+        labelContainer.appendChild(div);
+    });
+
+    startButton.disabled = true;
+    startButton.textContent = "듣는 중... (실시간 분석 중)";
+
+    // 4. 마이크 권한 요청 및 실시간 예측 시작
+    recognizer.listen(result => {
+        // result.scores는 각 클래스별 확률 배열
+        handlePrediction(result.scores);
+    }, {
+        includeSpectrogram: true // 스펙트로그램 포함
+    });
+};
+
+// 5. 예측 결과 처리 및 화면 업데이트 함수
+function handlePrediction(scores) {
+    let maxProbability = 0;
+    let maxIndex = 0;
+
+    // 각 클래스별로 확률을 화면에 업데이트
+    for (let i = 0; i < classLabels.length; i++) {
+        const classPrediction = classLabels[i];
+        const probability = scores[i] * 100; // 백분율로 변환
+        
+        const labelDiv = document.getElementById("label-" + classPrediction);
+        const fillDiv = labelDiv.querySelector(".prediction-fill");
+
+        // 텍스트 업데이트 (예: English-samples: 95.0%)
+        labelDiv.firstChild.innerHTML = `<strong>${classPrediction}:</strong> ${probability.toFixed(1)}%`;
+        
+        // 막대 그래프(bar) 너비 업데이트
+        fillDiv.style.width = probability + "%";
+
+        // 가장 높은 확률 찾기
+        if (scores[i] > maxProbability) {
+            maxProbability = scores[i];
+            maxIndex = i;
+        }
+    }
+
+    // --- 12주차 UX 구현 (가이드라인 반영 [cite: 86]) ---
+    const bestPrediction = classLabels[maxIndex];
+
+    // 신뢰도가 낮을 때(예: 60% 미만) 안내 [cite: 86]
+    // (단, 위에서 threshold를 0.90으로 설정했기 때문에 이 부분은 실행 빈도가 낮음)
+    if (maxProbability < 0.60) {
+        document.body.style.backgroundColor = "#fffbe6"; // 배경색 변경 (경고)
+    } 
+    // 한국어가 감지되면 (가장 확률이 높으면)
+    else if (bestPrediction === "Korean-samples") {
+        document.body.style.backgroundColor = "#f8d7da"; // 빨간색 배경 (경고)
+    } 
+    // 그 외 (영어 또는 배경소음)
+    else {
+        document.body.style.backgroundColor = "#f4f4f4"; // 기본 배경색
+    }
+}
